@@ -1,0 +1,1069 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>河川計画条件整理AI</title>
+<meta name="description" content="河川の資料から、計画の条件（流量・水位・勾配など）を AI に読み取らせて、出典付きの整理表（Excel）にします。">
+<style>
+  :root {
+    --bg: #f5f7fa; --card: #ffffff; --text: #1f2933; --sub: #52606d; --muted: #7b8794; --line: #d9e2ec;
+    --accent: #1f4e79; --accent-2: #2e75b6; --soft: #eef3f9; --warn-bg: #fff4d6; --warn-line: #e0b84c;
+    --ok: #1d7a3e; --ok-bg: #e6f4ea; --ng: #b42318; --ng-bg: #fdecea; --input: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161c; --card: #1b2129; --text: #e6eaef; --sub: #a6b0bb; --muted: #8592a0; --line: #2c3540;
+      --accent: #8cb8e6; --accent-2: #5b9bd8; --soft: #222b36; --warn-bg: #2e2816; --warn-line: #a9862c;
+      --ok: #6fcf8f; --ok-bg: #16301f; --ng: #ff8a80; --ng-bg: #3a1a18; --input: #12161c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161c; --card: #1b2129; --text: #e6eaef; --sub: #a6b0bb; --muted: #8592a0; --line: #2c3540;
+    --accent: #8cb8e6; --accent-2: #5b9bd8; --soft: #222b36; --warn-bg: #2e2816; --warn-line: #a9862c;
+    --ok: #6fcf8f; --ok-bg: #16301f; --ng: #ff8a80; --ng-bg: #3a1a18; --input: #12161c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.7;
+         font-family: "游ゴシック", "Yu Gothic", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 56px; }
+  h1 { margin: 0; font-size: 1.7rem; color: var(--accent); }
+  .lead { margin: 4px 0 16px; color: var(--sub); }
+  .example { background: var(--soft); border-radius: 10px; padding: 10px 14px; margin: 0 0 20px; font-size: .95rem; }
+  .ex-arrow { color: var(--accent-2); font-weight: bold; margin: 0 4px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-bottom: 20px; }
+  .layout .card { margin-bottom: 0; }
+  @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 20px; }
+  .card h2 { margin: 0 0 10px; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
+  .num { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-2); color: #fff;
+         align-items: center; justify-content: center; font-size: .9rem; flex: none; }
+  .hint { color: var(--sub); font-size: .9rem; margin: 0 0 10px; }
+  .note { font-size: .82rem; color: var(--muted); margin: 10px 0 0; }
+  .empty { color: var(--sub); text-align: center; padding: 18px 0; margin: 0; }
+  .drop { border: 2px dashed var(--accent-2); border-radius: 12px; background: var(--soft); padding: 22px 16px; text-align: center;
+          cursor: pointer; transition: background .15s; }
+  .drop.over { background: color-mix(in srgb, var(--accent-2) 18%, var(--soft)); }
+  .drop strong { color: var(--accent); font-size: 1.05rem; }
+  .drop p { margin: 4px 0 0; color: var(--sub); font-size: .88rem; }
+  .status { margin: 8px 0 0; font-size: .9rem; color: var(--sub); min-height: 1.2em; }
+  button { font: inherit; font-weight: bold; border-radius: 8px; padding: 7px 14px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+  button.done { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+  button:focus-visible, textarea:focus-visible, .drop:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-2) 55%, transparent); outline-offset: 1px; }
+  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .icon-btn { border: none; background: none; padding: 2px 6px; color: var(--sub); font-weight: normal; }
+  .icon-btn:hover { color: var(--ng); }
+
+  /* 1 資料 */
+  .files { margin-top: 10px; border-top: 1px solid var(--line); }
+  .file { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 5px 2px;
+          border-bottom: 1px solid var(--line); font-size: .9rem; }
+  .file .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .info { color: var(--sub); font-size: .8rem; white-space: nowrap; text-align: right; }
+  .file .info.warn { color: var(--ng); }
+  .st { font-weight: bold; text-align: center; }
+  .st.ok { color: var(--ok); } .st.warn { color: var(--warn-line); } .st.ng { color: var(--ng); } .st.wait { color: var(--muted); }
+  .eye { background: var(--warn-bg); border-left: 4px solid var(--warn-line); border-radius: 6px; padding: 8px 14px; font-size: .9rem; margin-top: 12px; }
+  .eye ul { margin: 4px 0 0; padding-left: 1.3em; }
+
+  /* 2 AI に聞く文 */
+  .ask-lead { margin: 0 0 6px; }
+  .parts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .fallback { margin-top: 10px; }
+  .fallback textarea { height: 120px; }
+
+  /* 3 答え・整理表 */
+  textarea { width: 100%; font: inherit; font-size: .88rem; color: var(--text); background: var(--input);
+             border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+  .summary { font-size: 1.05rem; margin: 18px 0 6px; }
+  .summary b { font-size: 1.4rem; color: var(--accent); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0 12px; }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: .9rem; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { color: var(--sub); font-size: .8rem; white-space: nowrap; }
+  tr.cat td { background: var(--soft); color: var(--accent); font-weight: bold; padding: 4px 8px; }
+  td.item { font-weight: bold; white-space: nowrap; }
+  td.val { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.miss { color: var(--muted); }
+  td small, .quote { display: block; color: var(--sub); font-size: .8rem; }
+  .chk { white-space: nowrap; font-size: .85rem; }
+  .chk.ok { color: var(--ok); }
+  .chk.ng { color: var(--ng); font-weight: bold; }
+  tr.ng td { background: var(--ng-bg); }
+  footer { margin-top: 8px; color: var(--sub); font-size: .85rem; }
+  @media (max-width: 480px) { h1 { font-size: 1.4rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>河川計画条件整理AI</h1>
+  <p class="lead">河川の資料から、<b>計画の条件</b>（流量・水位・勾配など）を AI に読み取らせて、1 枚の整理表にするツールです。</p>
+  <div class="example">
+    <b>たとえば</b>　○○川の「河川整備計画」の PDF を入れる
+    <span class="ex-arrow">→</span> 計画高水流量・計画高水位・河床勾配・粗度係数などを、<b>何ページに書いてあるか付き</b>で Excel の表にまとめます。
+  </div>
+
+  <div class="layout">
+    <section class="card">
+      <h2><span class="num">1</span>資料を入れる</h2>
+      <p class="hint">河川整備基本方針・河川整備計画・前の業務の報告書など。いくつでも入れられます。</p>
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="資料を選ぶ">
+        <strong>ここに資料をドラッグ（クリックでも選べます）</strong>
+        <p>PDF・Word・Excel・PowerPoint・テキスト</p>
+      </div>
+      <input type="file" id="file" multiple hidden>
+      <p class="status" id="status" aria-live="polite"></p>
+      <div class="files" id="files" hidden></div>
+      <div id="eye"></div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">2</span>AI に聞く文をコピーする</h2>
+      <div id="ask"><p class="empty">1 に資料を入れると、ここにできます。</p></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2><span class="num">3</span>AI の答えを貼り付ける</h2>
+    <p class="hint">AI の答えの表を、そのまま貼り付けます（表の右上の「コピー」ボタンを使うと楽です）。何回かに分けたときは、続けて貼り付けてください。</p>
+    <textarea id="answer" rows="6" placeholder="ここに AI の答えを貼り付け" aria-label="AI の答え"></textarea>
+    <div class="row-btns"><button type="button" id="clearAnswer">消す</button></div>
+    <div id="result"></div>
+  </section>
+
+  <footer>
+    v<span id="ver">1.0.0</span> ・ 入れた資料は、このパソコンの中だけで読みます。AI に渡るのは、コピーして貼り付けた文だけです。
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script id="pdfWorkerSrc" type="text/plain" data-src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script id="cmapData" type="application/json" data-src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/">{}</script>
+<script>
+(() => {
+  'use strict';
+  const LIMIT = 8000;    // AI に 1 回で貼る文の長さ（Copilot にも入る長さ）
+  const AROUND = 1;      // 言葉が見つかった行の前後に、何行つけるか
+  const SMALL = 2500;    // これより短い資料は、全部 AI に渡す
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtN = n => n.toLocaleString('ja-JP');
+  const nfkc = s => String(s).normalize('NFKC').toLowerCase();
+  const keyNorm = s => nfkc(s).replace(/\s+/g, '');
+
+  // ---------- 整理する条件 ----------
+  const CATS = ['計画規模・流量', '水位・堤防', '河道の形', '雨・流域', 'その他'];
+  const ITEMS = [
+    { no: 1, cat: 0, name: '計画規模（年超過確率）', alias: ['計画規模', '超過確率', '治水安全度'] },
+    { no: 2, cat: 0, name: '基本高水のピーク流量', alias: ['基本高水'] },
+    { no: 3, cat: 0, name: '計画高水流量', alias: ['計画高水流量', '計画流量'] },
+    { no: 4, cat: 0, name: '流量配分（地点ごとの流量）', alias: ['流量配分'] },
+    { no: 5, cat: 1, name: '計画高水位（H.W.L.）', alias: ['計画高水位', 'hwl', 'h.w.l', '計画水位'] },
+    { no: 6, cat: 1, name: '余裕高', alias: ['余裕高'] },
+    { no: 7, cat: 1, name: '計画堤防高（天端高）', alias: ['堤防高', '天端高'] },
+    { no: 8, cat: 1, name: '天端幅', alias: ['天端幅'] },
+    { no: 9, cat: 2, name: '計画河床勾配', alias: ['河床勾配', '縦断勾配'] },
+    { no: 10, cat: 2, name: '川幅（計画河道幅）', alias: ['川幅', '河道幅', '河幅'] },
+    { no: 11, cat: 2, name: '法勾配', alias: ['法勾配', 'のり勾配', '法面勾配'] },
+    { no: 12, cat: 2, name: '粗度係数', alias: ['粗度'] },
+    { no: 13, cat: 3, name: '計画降雨量', alias: ['降雨量', '計画降雨', '雨量'] },
+    { no: 14, cat: 3, name: '降雨継続時間', alias: ['継続時間'] },
+    { no: 15, cat: 3, name: '流域面積', alias: ['流域面積', '集水面積'] },
+    { no: 16, cat: 3, name: '基準地点', alias: ['基準地点'] },
+  ];
+  // 資料の中で、この言葉がある行を AI に渡す
+  const KEYS = ['計画規模', '超過確率', '年確率', '治水安全度', '基本高水', '計画高水', '高水流量', 'ピーク流量', '計画流量', '流量配分',
+    '基準地点', '主要地点', '計画水位', 'hwl', 'h.w.l', '余裕高', '堤防高', '堤防の高さ', '天端', '堤防断面', '計画堤防',
+    '河床勾配', '計画河床', '縦断勾配', '川幅', '河道幅', '河幅', '法勾配', 'のり勾配', '法面勾配', '粗度', 'マニング',
+    '計画降雨', '降雨量', '雨量', '継続時間', '対象降雨', '流域面積', '集水面積'].map(keyNorm);
+  const KEY_RE = /m3\/s|mm\/|km2|n=0?\.\d|(?<![\d.:])1:\d|(?<![\d./])1\/\d{2,5}|t\.?p\.?[+\-]?\d/;
+  const isHit = n => KEYS.some(k => n.includes(k)) || KEY_RE.test(n);
+
+  const state = {
+    files: [],       // { id, name, size, ext, kind, key, st, info, eye: [], lines: [], locs }
+    parts: [],       // AI に聞く文（何回かに分けたもの）
+    copied: new Set(),
+    rows: [],        // AI の答えを読み取ったもの
+  };
+  let nextId = 1;
+
+  // ---------- 資料を読む ----------
+  const EXT = {
+    pdf: 'PDF', docx: 'Word', docm: 'Word', dotx: 'Word', doc: 'Word', xlsx: 'Excel', xlsm: 'Excel', xls: 'Excel', xlsb: 'Excel', ods: 'Excel',
+    pptx: 'PowerPoint', pptm: 'PowerPoint', csv: 'テキスト', txt: 'テキスト', tsv: 'テキスト', md: 'テキスト',
+  };
+  const CANT = {
+    xdw: 'DocuWorks は読めません。DocuWorks で PDF にしてから入れてください',
+    xbd: 'DocuWorks は読めません。DocuWorks で PDF にしてから入れてください',
+    jpg: '画像なので文字を読めません', jpeg: '画像なので文字を読めません', png: '画像なので文字を読めません',
+    tif: '画像なので文字を読めません', tiff: '画像なので文字を読めません', bmp: '画像なので文字を読めません', gif: '画像なので文字を読めません',
+    ppt: '古い PowerPoint（.ppt）は読めません。.pptx で保存し直してください',
+    rtf: 'RTF は読めません。Word（.docx）で保存し直してください',
+  };
+  const SKIP = /^(~\$|\.~lock|thumbs\.db$|desktop\.ini$|\.ds_store$)/i;
+  const extOf = name => (name.match(/\.([^.\\/]+)$/) || [])[1]?.toLowerCase() || '';
+
+  // PDF によくある「⽔」「⾼」（部首の字）を、ふつうの「水」「高」にする
+  const RADICAL = { '⺠': '民', '⻑': '長', '⻘': '青', '⻝': '食', '⻟': '食', '⻄': '西', '⻤': '鬼', '⻩': '黄', '⻫': '斉', '⻭': '歯',
+    '⻲': '亀', '⻨': '麦', '⻯': '竜', '⻆': '角', '⻁': '虎', '⺮': '竹', '⺯': '糸', '⺩': '王', '⺬': '示', '⻊': '足', '⺷': '羊' };
+  const fixCjk = s => String(s).replace(/[⺀-⿟豈-﫿]/g, c => RADICAL[c] || c.normalize('NFKC'));
+  // 表の行らしい（数字が多い・短い）
+  const isTableRow = t => t.length <= 100 && /\d/.test(t) && (/[│　\t]/.test(t) || (t.match(/[\d.,+\-]/g) || []).length / t.length >= 0.3);
+
+  function addLine(f, loc, text, page, body) {
+    text = fixCjk(text).replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    f.lines.push({ loc, page: page || 0, text, body: body != null ? fixCjk(body) : text, hit: isHit(keyNorm(text)) });
+  }
+
+  async function decodeText(buf) {
+    const u8 = new Uint8Array(buf);
+    if (u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) return new TextDecoder('utf-8').decode(u8.subarray(3));
+    if (u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
+    catch (e) { return new TextDecoder('shift_jis').decode(u8); }
+  }
+
+  // PDF（pdf.js）
+  let pdfReady = false;
+  class CMapReader {
+    async fetch({ name }) {
+      const el = $('cmapData');
+      let data = {};
+      try { data = JSON.parse(el.textContent || '{}'); } catch (e) { }
+      if (data[name]) {
+        const bin = atob(data[name]); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return { cMapData: u8, compressionType: 1 };
+      }
+      const res = await fetch(el.dataset.src + name + '.bcmap');
+      if (!res.ok) throw new Error('CMap ' + name);
+      return { cMapData: new Uint8Array(await res.arrayBuffer()), compressionType: 1 };
+    }
+  }
+  // ページの文字を、行ごとに分ける（同じ高さにあるものは同じ行）
+  function pageLines(items) {
+    const out = []; let cur = '', last = null;
+    for (const it of items) {
+      if (typeof it.str !== 'string') continue;
+      if (!it.str) { if (it.hasEOL && cur) { out.push(cur); cur = ''; last = null; } continue; }
+      const x = it.transform[4], y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
+      if (last) {
+        if (Math.abs(y - last.y) >= h * 0.5) { out.push(cur); cur = ''; }
+        else {
+          const gap = x - (last.x + last.w);
+          if (gap > h * 1.5) cur += '　';   // 表の列のあいだ
+          else if (gap > h * 0.35) cur += ' ';
+        }
+      }
+      cur += it.str;
+      last = { x, y, w: it.width || 0 };
+      if (it.hasEOL) { out.push(cur); cur = ''; last = null; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  async function readPdf(f, file, onProg) {
+    if (!pdfReady) {
+      const ws = $('pdfWorkerSrc');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = ws.textContent.trim()
+        ? URL.createObjectURL(new Blob([ws.textContent], { type: 'text/javascript' })) : ws.dataset.src;
+      pdfReady = true;
+    }
+    let doc;
+    try {
+      doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), CMapReaderFactory: CMapReader, useWorkerFetch: false, isEvalSupported: false }).promise;
+    } catch (e) {
+      if (e && e.name === 'PasswordException') throw new Error('パスワード付きの PDF は読めません');
+      throw e;
+    }
+    const blank = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      onProg(`${i}/${doc.numPages} ページ`);
+      const p = await doc.getPage(i);
+      const lines = pageLines((await p.getTextContent()).items);
+      if (lines.join('').replace(/\s/g, '').length < 3) blank.push(i);
+      for (const l of lines) addLine(f, `${i}ページ`, l, i);
+      p.cleanup();
+    }
+    f.info = `${fmtN(doc.numPages)} ページ`;
+    if (blank.length === doc.numPages) {
+      f.st = 'warn'; f.info += '・文字なし';
+      f.eye.push('文字が入っていません（スキャンした PDF など）。この資料は自分で読んでください');
+    } else if (blank.length > doc.numPages / 2) {
+      f.st = 'warn'; f.info += `（${blank.length} ページ文字なし）`;
+      f.eye.push(`${blank.length} ページは文字が入っていません（図・写真・スキャンのページ）。そのページは自分で読んでください`);
+    }
+    doc.destroy();
+  }
+
+  // Word（.docx）：段落は 1 行、表は 1 行ずつ「│」で区切る
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const parseXml = s => new DOMParser().parseFromString(s, 'application/xml');
+  const isHeadingText = s => s.length <= 50 && /^(第\s*[0-9０-９一二三四五六七八九十]+\s*[章節編]|[0-9０-９]+(?:[.．][0-9０-９]+){0,3}[\s　.．）)]\S)/.test(s);
+  async function readDocx(f, file) {
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const main = zip.file('word/document.xml');
+    if (!main) throw new Error('Word の中身が見つかりません');
+    const headStyles = new Set();
+    const stx = zip.file('word/styles.xml');
+    if (stx) {
+      const sd = parseXml(await stx.async('string'));
+      for (const st of sd.getElementsByTagNameNS(W, 'style')) {
+        const nm = st.getElementsByTagNameNS(W, 'name')[0]?.getAttributeNS(W, 'val') || '';
+        if (/heading|見出し|title|表題/i.test(nm) || st.getElementsByTagNameNS(W, 'outlineLvl').length) headStyles.add(st.getAttributeNS(W, 'styleId'));
+      }
+    }
+    const doc = parseXml(await main.async('string'));
+    const body = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (!body) throw new Error('Word の中身が見つかりません');
+    const paged = doc.getElementsByTagNameNS(W, 'lastRenderedPageBreak').length > 0;
+    let page = 1, heading = '', count = 0;
+    const textOf = node => {
+      let text = '';
+      const walk = n => {
+        for (let c = n.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType !== 1) continue;
+          const ln = c.localName;
+          if (ln === 'Fallback' || ln === 'pPr' || ln === 'rPr' || ln === 'instrText' || ln === 'delText') continue;
+          if (ln === 't') text += c.textContent;
+          else if (ln === 'tab') text += ' ';
+          else if (ln === 'br' || ln === 'cr') { if (c.getAttributeNS(W, 'type') === 'page') page++; text += ' '; }
+          else if (ln === 'lastRenderedPageBreak') page++;
+          else if (ln === 'p') { if (text && !/\s$/.test(text)) text += ' '; walk(c); }
+          else walk(c);
+        }
+      };
+      walk(node);
+      return text.replace(/\s+/g, ' ').trim();
+    };
+    const loc = () => paged ? `${page}ページごろ` : heading ? `「${heading}」の所` : '本文';
+    const block = parent => {
+      for (const el of parent.children) {
+        if (el.localName === 'p') {
+          const t = textOf(el);
+          if (!t) continue;
+          const pPr = [...el.children].find(c => c.localName === 'pPr');
+          const styleId = pPr?.getElementsByTagNameNS(W, 'pStyle')[0]?.getAttributeNS(W, 'val') || '';
+          if (headStyles.has(styleId) || pPr?.getElementsByTagNameNS(W, 'outlineLvl').length || isHeadingText(t)) heading = t.slice(0, 30);
+          count++;
+          addLine(f, loc(), t, paged ? page : 0);
+        } else if (el.localName === 'tbl') {
+          for (const tr of [...el.children].filter(c => c.localName === 'tr')) {
+            const cells = [...tr.children].filter(c => c.localName === 'tc').map(textOf).filter(Boolean);
+            if (cells.length) { count++; addLine(f, loc(), cells.join(' │ '), paged ? page : 0); }
+          }
+        } else if (el.localName === 'sdt') {
+          const content = [...el.children].find(c => c.localName === 'sdtContent');
+          if (content) block(content);
+        }
+      }
+    };
+    block(body);
+    f.info = paged ? `約 ${fmtN(page)} ページ` : `${fmtN(count)} 段落`;
+  }
+
+  // Word（.doc 古い形式）：ピーステーブルから文字を取り出す
+  async function readDoc(f, file) {
+    const cfb = XLSX.CFB.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+    const wd = XLSX.CFB.find(cfb, 'WordDocument');
+    if (!wd) throw new Error('Word の中身が見つかりません');
+    const w = Uint8Array.from(wd.content);
+    const dv = new DataView(w.buffer);
+    const flags = dv.getUint16(0x0A, true);
+    if (flags & 0x0100) throw new Error('パスワード付きの Word は読めません');
+    const tbl = XLSX.CFB.find(cfb, (flags & 0x0200) ? '1Table' : '0Table');
+    if (!tbl) throw new Error('古すぎる Word です。.docx で保存し直してください');
+    const t = Uint8Array.from(tbl.content);
+    const tv = new DataView(t.buffer);
+    const fcClx = dv.getUint32(0x1A2, true), lcbClx = dv.getUint32(0x1A6, true);
+    let pos = fcClx; const end = fcClx + lcbClx;
+    while (pos < end && t[pos] === 1) pos += 3 + tv.getUint16(pos + 1, true);
+    if (t[pos] !== 2) throw new Error('Word の文字の場所が読めません');
+    const lcb = tv.getUint32(pos + 1, true); const plc = pos + 5;
+    const n = (lcb - 4) / 12;
+    let raw = '';
+    const d1252 = new TextDecoder('windows-1252'), d16 = new TextDecoder('utf-16le');
+    for (let i = 0; i < n; i++) {
+      const cp0 = tv.getUint32(plc + i * 4, true), cp1 = tv.getUint32(plc + (i + 1) * 4, true);
+      let fc = tv.getUint32(plc + (n + 1) * 4 + i * 8 + 2, true);
+      const comp = (fc & 0x40000000) !== 0; fc &= 0x3FFFFFFF;
+      const len = cp1 - cp0;
+      raw += comp ? d1252.decode(w.subarray(fc / 2, fc / 2 + len)) : d16.decode(w.subarray(fc, fc + len * 2));
+    }
+    // フィールドの命令部分（\x13…\x14）は捨て、結果だけ残す
+    let txt = ''; const mode = [];
+    for (const c of raw) {
+      if (c === '\x13') { mode.push(true); continue; }
+      if (c === '\x14') { if (mode.length) mode[mode.length - 1] = false; continue; }
+      if (c === '\x15') { mode.pop(); continue; }
+      if (mode.length && mode[mode.length - 1]) continue;
+      txt += c;
+    }
+    let heading = '', count = 0;
+    for (const para of txt.split(/[\r\x07\x0c]/)) {
+      const s = para.replace(/[\x00-\x08\x0b\x0e-\x1f]/g, ' ').trim();
+      if (!s) continue;
+      count++;
+      if (isHeadingText(s)) heading = s.slice(0, 30);
+      addLine(f, heading ? `「${heading}」の所` : '本文', s, 0);
+    }
+    f.info = `${fmtN(count)} 段落`;
+  }
+
+  // PowerPoint（.pptx）
+  async function readPptx(f, file) {
+    const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const slides = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+      .sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+    for (const n of slides) {
+      const no = parseInt(n.match(/slide(\d+)/)[1]);
+      const d = parseXml(await zip.file(n).async('string'));
+      for (const p of d.getElementsByTagNameNS(A, 'p')) {
+        let s = '';
+        for (const c of p.getElementsByTagNameNS(A, 't')) s += c.textContent;
+        addLine(f, `スライド${no}`, s, no);
+      }
+    }
+    f.info = `${slides.length} スライド`;
+  }
+
+  // Excel：1 行ずつ「│」で区切る
+  async function readXlsx(f, file) {
+    const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellText: true, cellDates: false, cellNF: false, cellStyles: false });
+    let rowsN = 0;
+    for (const sn of wb.SheetNames) {
+      const ws = wb.Sheets[sn];
+      if (!ws) continue;
+      const rows = new Map();
+      for (const k of Object.keys(ws)) {
+        if (k[0] === '!') continue;
+        const c = ws[k];
+        let text = c.w != null ? String(c.w) : c.v != null ? String(c.v) : '';
+        text = text.replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        const a = XLSX.utils.decode_cell(k);
+        if (!rows.has(a.r)) rows.set(a.r, []);
+        rows.get(a.r).push({ c: a.c, t: text });
+      }
+      for (const r of [...rows.keys()].sort((x, y) => x - y)) {
+        const cells = rows.get(r).sort((x, y) => x.c - y.c).map(x => x.t).join(' │ ');
+        rowsN++;
+        addLine(f, `「${sn}」シート`, `${r + 1}行：${cells}`, 0, cells);
+      }
+    }
+    f.info = `${wb.SheetNames.length} シート・${fmtN(rowsN)} 行`;
+  }
+
+  async function readTextFile(f, file) {
+    const lines = (await decodeText(await file.arrayBuffer())).split(/\r?\n/);
+    lines.forEach((l, i) => {
+      const a = Math.floor(i / 50) * 50 + 1;
+      addLine(f, `${a}〜${Math.min(a + 49, lines.length)}行目`, l.replace(/\t/g, ' │ '), 0);
+    });
+    f.info = `${fmtN(lines.length)} 行`;
+  }
+
+  // 確かめ用に、場所ごとの文字をまとめておく
+  function finishFile(f) {
+    const locs = new Map();
+    for (const l of f.lines) {
+      if (!locs.has(l.loc)) locs.set(l.loc, { loc: l.loc, page: l.page, parts: [] });
+      locs.get(l.loc).parts.push(l.body);
+    }
+    for (const L of locs.values()) {
+      const all = L.parts.join('\n');
+      L.num = numNorm(all); L.key = keyNorm(all); L.lk = keyNorm(L.loc);
+      delete L.parts;
+    }
+    f.locs = locs;
+  }
+
+  // ---------- ファイルの受け取り ----------
+  let queue = Promise.resolve();
+  function addFiles(list) {
+    let added = 0;
+    for (const file of list) {
+      const name = file.name;
+      if (SKIP.test(name)) continue;
+      if (state.files.some(x => x.name === name && x.size === file.size)) continue;
+      const ext = extOf(name);
+      const f = { id: nextId++, name, size: file.size, ext, kind: EXT[ext] || '', key: keyNorm(name.replace(/\.[^.]+$/, '')),
+        st: 'wait', info: '', eye: [], lines: [], locs: new Map() };
+      state.files.push(f); added++;
+      if (!f.kind) {
+        f.st = 'ng'; f.kind = ext ? ext.toUpperCase() : '—'; f.info = '読めない';
+        f.eye.push(CANT[ext] || 'この形式は中を読めません');
+        continue;
+      }
+      queue = queue.then(() => readOne(f, file));
+    }
+    if (added) { renderFiles(); renderAsk(); }
+    queue = queue.then(() => { setStatus(''); renderFiles(); update(); });
+  }
+  async function readOne(f, file) {
+    if (!state.files.includes(f)) return;
+    f.st = 'read'; renderFiles(); renderAsk();
+    const prog = s => setStatus(`読んでいます：${f.name}（${s}）`);
+    prog('…');
+    try {
+      const ext = f.ext;
+      if (ext === 'pdf') await readPdf(f, file, prog);
+      else if (ext === 'doc') await readDoc(f, file);
+      else if (EXT[ext] === 'Word') await readDocx(f, file);
+      else if (EXT[ext] === 'Excel') await readXlsx(f, file);
+      else if (EXT[ext] === 'PowerPoint') await readPptx(f, file);
+      else await readTextFile(f, file);
+      if (!f.lines.length && f.st === 'read') { f.st = 'warn'; f.eye.push('中に文字が見つかりませんでした'); }
+      if (f.st === 'read') f.st = 'ok';
+      finishFile(f);
+    } catch (e) {
+      console.error(e);
+      f.st = 'ng'; f.lines = []; f.locs = new Map();
+      f.info = '読めなかった';
+      f.eye.push('読めませんでした：' + (e && e.message ? e.message : e));
+    }
+    renderFiles();
+  }
+
+  // ---------- 2 AI に聞く文 ----------
+  // 言葉が見つかった行と前後の行を、資料・場所ごとのまとまりにする
+  function collectBlocks() {
+    const blocks = [];
+    for (const f of state.files) {
+      if (!f.lines.length || f.st === 'read' || f.st === 'wait') continue;
+      const total = f.lines.reduce((a, l) => a + l.text.length, 0);
+      const keep = new Uint8Array(f.lines.length);
+      if (total <= SMALL) keep.fill(1);
+      else f.lines.forEach((l, i) => {
+        if (!l.hit) return;
+        let to = Math.min(f.lines.length - 1, i + AROUND);
+        // 表の見出しなら、表の行が続くあいだは一緒に渡す（流量配分表・水位表など。次のページに続いても）
+        while (to + 1 < f.lines.length && to - i < 60 && isTableRow(f.lines[to + 1].text)) to++;
+        for (let j = Math.max(0, i - AROUND); j <= to; j++) if (j >= i || f.lines[j].loc === l.loc) keep[j] = 1;
+      });
+      let cur = null, last = -2;
+      f.lines.forEach((l, i) => {
+        if (!keep[i]) return;
+        if (!cur || cur.loc !== l.loc) { cur = { head: `【${f.name}｜${l.loc}】`, loc: l.loc, lines: [] }; blocks.push(cur); }
+        else if (i !== last + 1) cur.lines.push('…');
+        cur.lines.push(l.text.length > 600 ? l.text.slice(0, 600) + '…' : l.text);
+        last = i;
+      });
+    }
+    return blocks;
+  }
+
+  function promptText(body, k, n) {
+    const L = [
+      'あなたは河川計画にくわしい技術者です。',
+      '下の【資料の抜き出し】を読んで、河川計画の条件を 1 つの表にまとめてください。',
+      '',
+      '【まとめ方】',
+      '・資料に書いてある数字だけを使う。計算したり、推測したりしない。',
+      `・下の【項目】の ${ITEMS.length} 項目すべてについて行を作る。見つからない項目は、値を「記載なし」にする。`,
+      '・地点や区間によって値がちがうときは、地点・区間ごとに行を分ける。ただし 10 地点より多いときは、基準地点などの主な地点だけにして、地点・区間に「ほかは○○ページの表」と書く。',
+      '・値には単位も書く（例：○○ m³/s、T.P.+○○ m、1/○○）。',
+      '・「資料」と「場所」は、抜き出しの【 】の中の「｜」の左と右を、そのまま写す。',
+      '・「根拠の文」は、その数字が書いてある資料の文を、そのまま 60 字くらいまで写す。',
+      '・答えは【答えの形】と同じ表だけを、コードブロック（```）の中に書く。表のほかの説明は書かない。',
+      '',
+      '【項目】',
+      ...ITEMS.map(it => `${it.no} ${it.name}`),
+      '',
+      '【答えの形】',
+      '```',
+      '| No | 項目 | 値 | 地点・区間 | 資料 | 場所 | 根拠の文 |',
+      '|---|---|---|---|---|---|---|',
+      `| 1 | ${ITEMS[0].name} | （値と単位） | （地点・区間） | （資料） | （場所） | （根拠の文） |`,
+      '```',
+      '',
+      n > 1 ? `【資料の抜き出し】その${k}（全${n}回のうち）` : '【資料の抜き出し】',
+    ];
+    if (n > 1) L.push('※ 資料が長いので、何回かに分けて送ります。この回の抜き出しだけを見て答えてください。');
+    L.push('※ 長い資料から、関係のありそうな所だけを抜き出しています。', '', body, '',
+      '（資料はここまでです。上の【まとめ方】のとおり、表だけで答えてください。）');
+    return L.join('\n');
+  }
+
+  // LIMIT 字におさまるように、何回かに分ける
+  function buildParts(limit = LIMIT) {
+    const blocks = collectBlocks();
+    if (!blocks.length) return [];
+    const budget = limit - promptText('', 99, 99).length;
+    const parts = []; let cur = [], size = 0;
+    for (const b of blocks) {
+      let lines = b.lines.filter((l, i, a) => !(l === '…' && (i === 0 || i === a.length - 1)));
+      while (lines.length) {
+        let take = 0, len = b.head.length + 2;
+        while (take < lines.length && size + len + lines[take].length + 1 <= budget) { len += lines[take].length + 1; take++; }
+        if (!take) {
+          if (size) { parts.push(cur); cur = []; size = 0; continue; }
+          lines = [lines[0].slice(0, budget - b.head.length - 10) + '…', ...lines.slice(1)];
+          continue;
+        }
+        cur.push(b.head + '\n' + lines.slice(0, take).join('\n'));
+        size += len + 1;
+        lines = lines.slice(take);
+        if (lines.length) { parts.push(cur); cur = []; size = 0; }
+      }
+    }
+    if (cur.length) parts.push(cur);
+    return parts.map((p, i) => promptText(p.join('\n\n'), i + 1, parts.length));
+  }
+
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* 下のやり方で */ }
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  // ---------- 3 AI の答えを読み取る ----------
+  const MISSING = new Set(['', '記載なし', 'なし', '-', '－', '—', '―', 'ー', '不明', '該当なし', '見つからない', 'n/a', '（値と単位）'].map(keyNorm));
+  const isMissing = v => MISSING.has(keyNorm(v)) || /^記載(なし|無し)/.test(keyNorm(v));
+
+  function headerMap(cells) {
+    const find = re => cells.findIndex(c => re.test(keyNorm(c)));
+    return { no: find(/^(no|番号|№)/), name: find(/^項目/), value: find(/^値/), point: find(/地点|区間/),
+      doc: find(/^資料|出典/), loc: find(/^場所|ページ/), quote: find(/根拠|文/) };
+  }
+  function itemOf(no, name) {
+    const n = keyNorm(name);
+    const cands = [];
+    for (const it of ITEMS) {
+      const len = Math.max(0, ...it.alias.map(a => n.includes(keyNorm(a)) ? a.length : 0));
+      if (len) cands.push({ it, len });
+    }
+    const byNo = ITEMS.find(it => it.no === no);
+    if (byNo && (!cands.length || cands.some(c => c.it === byNo))) return byNo;
+    if (cands.length) return cands.sort((a, b) => b.len - a.len)[0].it;
+    return null;
+  }
+  function parseAnswer(text) {
+    const rows = [];
+    let cols = null;
+    for (const raw of String(text).split(/\r?\n/)) {
+      let line = raw.trim();
+      if (!line || /^```/.test(line)) continue;
+      let cells;
+      if (line.includes('|')) cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map(s => s.trim());
+      else if (line.includes('\t')) cells = line.split('\t').map(s => s.trim());
+      else continue;
+      if (cells.length < 3) continue;
+      if (cells.every(c => !c || /^:?-{2,}:?$/.test(c))) continue;
+      if (cells.some(c => /^項目/.test(keyNorm(c))) && cells.some(c => /^値/.test(keyNorm(c)))) { cols = headerMap(cells); continue; }
+      const map = cols || (/^\d+$/.test(nfkc(cells[0]).trim())
+        ? { no: 0, name: 1, value: 2, point: 3, doc: 4, loc: 5, quote: 6 }
+        : { no: -1, name: 0, value: 1, point: 2, doc: 3, loc: 4, quote: 5 });
+      const get = k => (map[k] >= 0 ? cells[map[k]] || '' : '').replace(/<br\s*\/?>/gi, ' ').replace(/\*\*/g, '').trim();
+      const name = get('name'), value = get('value');
+      if (!name && !value) continue;
+      const no = parseInt(nfkc(get('no')), 10);
+      const it = itemOf(no, name);
+      rows.push({ it, name: it ? it.name : name, value, point: get('point'), doc: get('doc'), loc: get('loc'), quote: get('quote'),
+        missing: isMissing(value) });
+    }
+    return rows;
+  }
+
+  // 項目ごとにまとめる（何回分かの答えを 1 つに）
+  function groupRows(rows) {
+    const groups = [];
+    const add = (key, cat, no, name, list) => {
+      const found = [], seen = new Set();
+      for (const r of list) {
+        if (r.missing) continue;
+        const k = keyNorm(r.value) + '|' + keyNorm(r.point);
+        if (seen.has(k)) continue;
+        seen.add(k); found.push(r);
+      }
+      groups.push({ key, cat, no, name, rows: found, missing: !found.length, asked: list.length > 0 });
+    };
+    for (const it of ITEMS) add(it.no, it.cat, it.no, it.name, rows.filter(r => r.it === it));
+    const other = new Map();
+    for (const r of rows.filter(r => !r.it)) {
+      const k = keyNorm(r.name);
+      if (!other.has(k)) other.set(k, []);
+      other.get(k).push(r);
+    }
+    for (const [k, list] of other) if (list.some(r => !r.missing)) add('x' + k, 4, '', list[0].name, list);
+    return groups;
+  }
+
+  // ---------- 数字が資料に本当にあるか確かめる ----------
+  function numNorm(s) {
+    return nfkc(s).replace(/(\d),(?=\d{3}(?!\d))/g, '$1')   // 2,300 → 2300
+      .replace(/(k?m)[23](?!\d)/g, '$1')                       // m3/s・km2 の「3」「2」は数字として見ない
+      .replace(/\s+/g, ' ');
+  }
+  function sigNumbers(value) {
+    const v = numNorm(value);
+    const out = [];
+    for (const m of v.matchAll(/(?<![\d.])\d+(?:\.\d+)?/g)) {
+      const next = v[m.index + m[0].length] || '';
+      if (m[0] === '1' && (next === '/' || next === ':')) continue;   // 1/100・1:2.0 の「1」
+      out.push(m[0]);
+    }
+    return [...new Set(out)];
+  }
+  const reCache = new Map();
+  function numRe(str) {
+    if (reCache.has(str)) return reCache.get(str);
+    const [i, d = ''] = str.split('.');
+    const ii = i.replace(/^0+(?=\d)/, ''), dd = d.replace(/0+$/, '');
+    const re = new RegExp('(?<![\\d.])0*' + ii + (dd ? '\\.' + dd + '0*' : '(?:\\.0+)?') + '(?!\\.?\\d)');
+    reCache.set(str, re);
+    return re;
+  }
+  function findFile(doc) {
+    const d = keyNorm(doc).replace(/\.[a-z0-9]{2,4}$/, '');
+    if (!d) return null;
+    const fs = state.files.filter(f => f.locs.size);
+    return fs.find(f => f.key === d) || fs.find(f => f.key.includes(d) || d.includes(f.key)) || null;
+  }
+  function verify(r) {
+    const usable = state.files.filter(f => f.locs.size);
+    if (!usable.length || r.missing) return { st: '' };
+    const nums = sigNumbers(r.value);
+    const needle = keyNorm(r.value.split(/[（(]/)[0]);
+    if (!nums.length && needle.length < 2) return { st: '' };
+    const test = nums.length ? L => nums.every(n => numRe(n).test(L.num)) : L => L.key.includes(needle);
+    const target = findFile(r.doc);
+    const pool = target ? [target] : usable;
+    const page = parseInt((nfkc(r.loc).match(/\d+/) || [])[0], 10);
+    const lk = keyNorm(r.loc);
+    for (const f of pool) for (const L of f.locs.values()) {
+      const near = L.page && page ? Math.abs(L.page - page) <= 1 : !!lk && (L.lk === lk || L.lk.includes(lk) || lk.includes(L.lk));
+      if (near && test(L)) return { st: 'ok' };
+    }
+    for (const f of pool) for (const L of f.locs.values()) {
+      if (test(L)) return { st: 'ok', where: (target ? '' : f.name + ' の ') + L.loc };
+    }
+    if (nums.length && nums.every(n => pool.some(f => [...f.locs.values()].some(L => numRe(n).test(L.num))))) return { st: 'ok' };
+    return { st: 'ng' };
+  }
+  const checkText = v => v.st === 'ok' ? (v.where ? `資料の ${v.where} にあり` : '資料にあり') : v.st === 'ng' ? '資料に見つからない' : '';
+
+  // ---------- 表示 ----------
+  function setStatus(s) { $('status').textContent = s; }
+
+  function renderFiles() {
+    const box = $('files');
+    box.hidden = !state.files.length;
+    const mark = { ok: ['ok', '✓'], warn: ['warn', '!'], ng: ['ng', '✕'], wait: ['wait', '…'], read: ['wait', '…'] };
+    box.innerHTML = state.files.map(f => {
+      const [cls, sym] = mark[f.st] || mark.wait;
+      return `<div class="file" data-id="${f.id}">
+        <span class="st ${cls}">${sym}</span>
+        <span class="nm" title="${esc(f.name)}">${esc(f.name)}</span>
+        <span class="info${f.st === 'ng' || f.st === 'warn' ? ' warn' : ''}">${esc(f.kind)}${f.info ? '・' + esc(f.info) : ''}</span>
+        <button type="button" class="icon-btn del" title="外す" aria-label="${esc(f.name)} を外す">✕</button>
+      </div>`;
+    }).join('');
+    const bad = state.files.filter(f => f.eye.length);
+    $('eye').innerHTML = bad.length ? `<div class="eye"><b>読めなかった所があります</b>
+      <ul>${bad.map(f => `<li>${esc(f.name)}：${f.eye.map(esc).join('／')}</li>`).join('')}</ul></div>` : '';
+  }
+
+  function renderAsk() {
+    const box = $('ask');
+    const reading = state.files.some(f => f.st === 'wait' || f.st === 'read');
+    if (!state.files.length) { box.innerHTML = '<p class="empty">1 に資料を入れると、ここにできます。</p>'; return; }
+    if (reading) { box.innerHTML = '<p class="empty">資料を読んでいます…</p>'; return; }
+    if (!state.files.some(f => f.lines.length)) { box.innerHTML = '<p class="empty">資料の中の文字を読めませんでした。</p>'; return; }
+    const n = state.parts.length;
+    if (!n) { box.innerHTML = '<p class="empty">流量・水位・勾配などの言葉が、資料の中に見つかりませんでした。</p>'; return; }
+    const btn = (p, i) => {
+      const done = state.copied.has(p);
+      const label = n === 1 ? (done ? '✓ コピーしました' : 'コピーする') : (done ? `✓ その${i + 1} コピーしました` : `その${i + 1} をコピー`);
+      return `<button type="button" class="${done ? 'done' : 'primary'}" data-part="${i}">${label}</button>`;
+    };
+    box.innerHTML = `
+      <p class="ask-lead">AI に聞く文ができました。<b>コピー</b>して、Copilot や ChatGPT に貼り付けて送ってください。</p>
+      ${n > 1 ? `<p class="hint">資料が長いので <b>${n} 回</b>に分けました。1 回ずつ送って、答えを 3 に続けて貼り付けてください。</p>` : ''}
+      <div class="parts">${state.parts.map(btn).join('')}</div>
+      <div class="fallback" id="fallback" hidden></div>
+      <p class="note">資料の文の一部が AI に送られます。会社で使ってよい AI に貼り付けてください。</p>`;
+  }
+
+  function renderResult() {
+    const box = $('result');
+    const text = $('answer').value;
+    if (!text.trim()) { box.innerHTML = ''; state.rows = []; return; }
+    state.rows = parseAnswer(text);
+    if (!state.rows.length) {
+      box.innerHTML = '<div class="eye">表が読み取れませんでした。AI の答えの表（「| No | 項目 | 値 |」で始まる所）を、そのまま貼り付けてください。</div>';
+      return;
+    }
+    const groups = groupRows(state.rows);
+    const items = groups.filter(g => g.cat < 4);
+    const found = items.filter(g => !g.missing).length;
+    const hasFiles = state.files.some(f => f.locs.size);
+    let ng = 0;
+    for (const g of groups) for (const r of g.rows) { r.v = verify(r); if (r.v.st === 'ng') ng++; }
+    let body = '';
+    CATS.forEach((cat, ci) => {
+      const gs = groups.filter(g => g.cat === ci);
+      if (!gs.length) return;
+      body += `<tr class="cat"><td colspan="5">${esc(cat)}</td></tr>`;
+      for (const g of gs) {
+        if (g.missing) {
+          body += `<tr><td class="item">${esc(g.name)}</td><td class="miss" colspan="4">見つからなかった</td></tr>`;
+          continue;
+        }
+        g.rows.forEach((r, i) => {
+          const src = [r.doc, r.loc].filter(Boolean).join('　');
+          body += `<tr class="${r.v.st === 'ng' ? 'ng' : ''}">
+            ${i === 0 ? `<td class="item" rowspan="${g.rows.length}">${esc(g.name)}</td>` : ''}
+            <td class="val">${esc(r.value)}</td>
+            <td>${esc(r.point)}</td>
+            <td>${esc(src)}${r.quote ? `<span class="quote">「${esc(r.quote)}」</span>` : ''}</td>
+            <td class="chk ${r.v.st}">${r.v.st === 'ok' ? '✓ ' : r.v.st === 'ng' ? '⚠ ' : ''}${esc(checkText(r.v))}</td>
+          </tr>`;
+        });
+      }
+    });
+    box.innerHTML = `
+      <p class="summary">${ITEMS.length} 項目のうち <b>${found}</b> 項目 見つかりました。</p>
+      ${ng ? `<div class="eye">⚠ の <b>${ng} か所</b>は、資料の中に同じ数字が見つかりません。資料で確かめてください。</div>` : ''}
+      ${hasFiles ? '' : '<p class="note">1 に資料を入れると、数字が資料に本当にあるか確かめます。</p>'}
+      <div class="actions"><button type="button" class="primary" id="saveXlsx">Excel に保存</button></div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>項目</th><th>値</th><th>地点・区間</th><th>資料・場所</th><th>確かめ</th></tr></thead>
+        <tbody>${body}</tbody>
+      </table></div>`;
+  }
+
+  // 資料が変わったら、聞く文と確かめをやり直す
+  function update() {
+    const parts = state.files.some(f => f.st === 'wait' || f.st === 'read') ? [] : buildParts();
+    if (parts.join('\u0000') !== state.parts.join('\u0000')) { state.parts = parts; state.copied.clear(); }
+    renderAsk();
+    renderResult();
+  }
+
+  // ---------- Excel に保存 ----------
+  const xesc = s => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const colName = c => { let s = ''; c++; while (c) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
+  const textWidth = s => [...String(s)].reduce((a, ch) => a + (ch.charCodeAt(0) > 0xFF ? 2 : 1), 0);
+
+  // rows[r][c] = { v, s }（s は下の styles の番号）
+  function sheetXml(rows, widths, merges, freezeRows) {
+    let data = '';
+    rows.forEach((row, ri) => {
+      if (!row) return;
+      let lines = 1;
+      const cells = row.map((c, ci) => {
+        if (!c) return '';
+        const ref = colName(ci) + (ri + 1);
+        const v = c.v == null ? '' : c.v;
+        if (c.wrap !== false && v !== '') {
+          const w = Math.max(4, widths[ci] - 1);
+          const n = String(v).split('\n').reduce((a, t) => a + Math.max(1, Math.ceil(textWidth(t) / w)), 0);
+          lines = Math.max(lines, n);
+        }
+        if (v === '') return `<c r="${ref}" s="${c.s}"/>`;
+        if (typeof v === 'number') return `<c r="${ref}" s="${c.s}"><v>${v}</v></c>`;
+        return `<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+      }).join('');
+      const ht = row.ht || (lines > 1 ? lines * 16 + 4 : 0);
+      data += `<row r="${ri + 1}"${ht ? ` ht="${ht}" customHeight="1"` : ''}>${cells}</row>`;
+    });
+    const pane = freezeRows ? `<pane ySplit="${freezeRows}" topLeftCell="A${freezeRows + 1}" activePane="bottomLeft" state="frozen"/>` : '';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+      + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+      + `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>`
+      + '<sheetFormatPr defaultRowHeight="18"/>'
+      + '<cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>'
+      + `<sheetData>${data}</sheetData>`
+      + (merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '')
+      + '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>'
+      + '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+      + '</worksheet>';
+  }
+
+  const STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + '<fonts count="4">'
+    + '<font><sz val="11"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>'
+    + '<font><b/><sz val="11"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>'
+    + '<font><b/><sz val="14"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>'
+    + '<font><sz val="11"/><color rgb="FF808080"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>'
+    + '</fonts>'
+    + '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+    + '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill>'
+    + '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>'
+    + '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill>'
+    + '</fills>'
+    + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+    + '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>'
+    + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    + '<cellXfs count="9">'
+    + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'                                                                     // 0 ふつう
+    + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'                                                     // 1 題
+    + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'                                                                     // 2 作成日など
+    + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' // 3 見出し
+    + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'                  // 4 中身
+    + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf>' // 5 中身（真ん中）
+    + '<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'   // 6 記載なし
+    + '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'   // 7 要確認
+    + '<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' // 8 分類
+    + '</cellXfs>'
+    + '<cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles>'
+    + '</styleSheet>';
+
+  function today(sep) {
+    const d = new Date(); const p = n => String(n).padStart(2, '0');
+    return sep ? `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+  }
+
+  async function buildXlsx() {
+    const groups = groupRows(state.rows);
+    for (const g of groups) for (const r of g.rows) r.v = verify(r);
+    const W1 = [12, 5, 22, 20, 18, 26, 12, 44, 20];
+    const rows = [], merges = [];
+    const used = state.files.filter(f => f.lines.length).map(f => f.name);
+    rows[0] = [{ v: '河川計画条件 整理表', s: 1, wrap: false }]; rows[0].ht = 24;
+    rows[1] = [{ v: `作成日：${today(true)}　　資料：${used.join('、') || '—'}`, s: 2, wrap: false }];
+    rows[3] = ['分類', 'No', '項目', '値', '地点・区間', '資料', '場所', '根拠の文（資料の文）', '確かめ'].map(v => ({ v, s: 3 }));
+    let r = 4;
+    CATS.forEach((cat, ci) => {
+      const gs = groups.filter(g => g.cat === ci);
+      if (!gs.length) return;
+      const catStart = r;
+      for (const g of gs) {
+        const start = r;
+        const list = g.missing ? [null] : g.rows;
+        list.forEach((x, i) => {
+          const first = i === 0;
+          const head = [{ v: r === catStart ? cat : '', s: 8 }, { v: first ? (g.no || '') : '', s: 5 }, { v: first ? g.name : '', s: 4 }];
+          if (!x) rows[r] = [...head, { v: '記載なし', s: 6 }, { v: '', s: 4 }, { v: '', s: 4 }, { v: '', s: 4 }, { v: '', s: 4 }, { v: '', s: 4 }];
+          else rows[r] = [...head, { v: x.value, s: 4 }, { v: x.point, s: 4 }, { v: x.doc, s: 4 }, { v: x.loc, s: 4 }, { v: x.quote, s: 4 },
+            { v: checkText(x.v) + (x.v.st === 'ng' ? '（要確認）' : ''), s: x.v.st === 'ng' ? 7 : 4 }];
+          r++;
+        });
+        if (r - start > 1) merges.push(`B${start + 1}:B${r}`, `C${start + 1}:C${r}`);
+      }
+      if (r - catStart > 1) merges.push(`A${catStart + 1}:A${r}`);
+    });
+    // 2 枚目：読んだ資料
+    const W2 = [44, 26, 70];
+    const rows2 = [['ファイル', '中身', '読めなかった所'].map(v => ({ v, s: 3 }))];
+    for (const f of state.files) rows2.push([{ v: f.name, s: 4 }, { v: `${f.kind}${f.info ? '・' + f.info : ''}`, s: 4 }, { v: f.eye.join('／'), s: 4 }]);
+
+    const zip = new JSZip();
+    const put = (name, data) => zip.file(name, data, { createFolders: false });   // 空のフォルダ項目は入れない
+    put('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+      + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      + '<Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+      + '</Types>');
+    put('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+      + '</Relationships>');
+    put('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+      + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      + '<sheets><sheet name="計画条件整理表" sheetId="1" r:id="rId1"/><sheet name="読んだ資料" sheetId="2" r:id="rId2"/></sheets>'
+      + '<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">\'計画条件整理表\'!$4:$4</definedName></definedNames>'
+      + '</workbook>');
+    put('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'
+      + '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      + '</Relationships>');
+    put('xl/styles.xml', STYLES);
+    put('xl/worksheets/sheet1.xml', sheetXml(rows, W1, merges, 4));
+    put('xl/worksheets/sheet2.xml', sheetXml(rows2, W2, [], 1));
+    return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  async function saveXlsx() {
+    const blob = await buildXlsx();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `河川計画条件整理表_${today()}.xlsx`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  // ---------- 操作 ----------
+  function bind() {
+    const drop = $('drop');
+    drop.addEventListener('click', () => $('file').click());
+    drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+    $('file').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+    ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('over')));
+    document.addEventListener('dragover', e => e.preventDefault());
+    document.addEventListener('drop', async e => {
+      e.preventDefault();
+      drop.classList.remove('over');
+      // フォルダごと入れられたときは、中のファイルを全部
+      const entries = [...(e.dataTransfer.items || [])].map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+      if (!entries.length) { addFiles([...e.dataTransfer.files]); return; }
+      const out = [];
+      const walk = async entry => {
+        if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
+        else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          for (;;) {
+            const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+            if (!batch.length) break;
+            for (const x of batch) await walk(x);
+          }
+        }
+      };
+      for (const x of entries) await walk(x);
+      addFiles(out);
+    });
+    $('files').addEventListener('click', e => {
+      if (!e.target.closest('.del')) return;
+      const id = +e.target.closest('.file').dataset.id;
+      state.files = state.files.filter(f => f.id !== id);
+      renderFiles(); update();
+    });
+
+    $('ask').addEventListener('click', async e => {
+      const b = e.target.closest('button[data-part]');
+      if (!b) return;
+      const p = state.parts[+b.dataset.part];
+      if (await copyText(p)) { state.copied.add(p); renderAsk(); return; }
+      // コピーできないときは、文を出して自分で選んでもらう
+      const fb = $('fallback');
+      fb.hidden = false;
+      fb.innerHTML = '<p class="hint">うまくコピーできませんでした。下の文を全部選んで（Ctrl + A）、コピー（Ctrl + C）してください。</p><textarea readonly></textarea>';
+      const ta = fb.querySelector('textarea');
+      ta.value = p; ta.focus(); ta.select();
+    });
+
+    let timer = 0;
+    $('answer').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(renderResult, 200); });
+    $('clearAnswer').addEventListener('click', () => { $('answer').value = ''; renderResult(); $('answer').focus(); });
+    $('result').addEventListener('click', e => { if (e.target.id === 'saveXlsx') saveXlsx(); });
+  }
+
+  bind();
+  update();
+  window.__kjt = { state, parseAnswer, groupRows, buildParts, buildXlsx, sigNumbers, verify, renderAsk };
+})();
+</script>
+</body>
+</html>
