@@ -9,35 +9,37 @@
   :root {
     --bg: #f5f7fa; --card: #ffffff; --text: #1f2933; --sub: #52606d; --muted: #7b8794; --line: #d9e2ec;
     --accent: #1f4e79; --accent-2: #2e75b6; --soft: #eef3f9; --warn-bg: #fff4d6; --warn-line: #e0b84c;
-    --ok: #1d7a3e; --ok-bg: #e6f4ea; --ng: #b42318; --ng-bg: #fdecea; --input: #ffffff;
+    --ok: #1d7a3e; --ok-bg: #e6f4ea; --ng: #b42318; --ng-bg: #fdecea; --input: #ffffff; --point: #d9480f;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #12161c; --card: #1b2129; --text: #e6eaef; --sub: #a6b0bb; --muted: #8592a0; --line: #2c3540;
       --accent: #8cb8e6; --accent-2: #5b9bd8; --soft: #222b36; --warn-bg: #2e2816; --warn-line: #a9862c;
-      --ok: #6fcf8f; --ok-bg: #16301f; --ng: #ff8a80; --ng-bg: #3a1a18; --input: #12161c;
+      --ok: #6fcf8f; --ok-bg: #16301f; --ng: #ff8a80; --ng-bg: #3a1a18; --input: #12161c; --point: #ff922b;
     }
   }
   :root[data-theme="dark"] {
     --bg: #12161c; --card: #1b2129; --text: #e6eaef; --sub: #a6b0bb; --muted: #8592a0; --line: #2c3540;
     --accent: #8cb8e6; --accent-2: #5b9bd8; --soft: #222b36; --warn-bg: #2e2816; --warn-line: #a9862c;
-    --ok: #6fcf8f; --ok-bg: #16301f; --ng: #ff8a80; --ng-bg: #3a1a18; --input: #12161c;
+    --ok: #6fcf8f; --ok-bg: #16301f; --ng: #ff8a80; --ng-bg: #3a1a18; --input: #12161c; --point: #ff922b;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.7;
          font-family: "游ゴシック", "Yu Gothic", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; }
-  main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 56px; }
+  main { max-width: 1000px; margin: 0 auto; padding: 28px 16px 56px; }
   h1 { margin: 0; font-size: 1.7rem; color: var(--accent); }
   .lead { margin: 4px 0 16px; color: var(--sub); }
   .example { background: var(--soft); border-radius: 10px; padding: 10px 14px; margin: 0 0 20px; font-size: .95rem; }
   .ex-arrow { color: var(--accent-2); font-weight: bold; margin: 0 4px; }
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-bottom: 20px; }
-  .layout .card { margin-bottom: 0; }
-  @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 20px; }
   .card h2 { margin: 0 0 10px; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
   .num { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-2); color: #fff;
          align-items: center; justify-content: center; font-size: .9rem; flex: none; }
+  /* いまやる所を目立たせる・終わった所は ✓ */
+  .step.now { border: 2px solid var(--accent-2); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-2) 14%, transparent); }
+  .step.past .num { background: var(--ok); }
+  .now-badge { display: none; background: var(--accent-2); color: #fff; font-size: .75rem; border-radius: 999px; padding: 1px 10px; }
+  .step.now .now-badge { display: inline-block; }
   .hint { color: var(--sub); font-size: .9rem; margin: 0 0 10px; }
   .note { font-size: .82rem; color: var(--muted); margin: 10px 0 0; }
   .empty { color: var(--sub); text-align: center; padding: 18px 0; margin: 0; }
@@ -51,7 +53,9 @@
            border: 1px solid var(--line); background: var(--card); color: var(--text); }
   button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
   button.done { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
-  button:focus-visible, textarea:focus-visible, .drop:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-2) 55%, transparent); outline-offset: 1px; }
+  a.btn { display: inline-block; text-decoration: none; font-weight: bold; border-radius: 8px; padding: 7px 14px; }
+  a.btn.primary { background: var(--accent-2); color: #fff; }
+  button:focus-visible, a.btn:focus-visible, textarea:focus-visible, .drop:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-2) 55%, transparent); outline-offset: 1px; }
   .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
   .icon-btn { border: none; background: none; padding: 2px 6px; color: var(--sub); font-weight: normal; }
   .icon-btn:hover { color: var(--ng); }
@@ -69,12 +73,19 @@
   .eye ul { margin: 4px 0 0; padding-left: 1.3em; }
 
   /* 2 AI に聞く文 */
-  .ask-lead { margin: 0 0 6px; }
   .parts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .fallback { margin-top: 10px; }
   .fallback textarea { height: 120px; }
 
-  /* 3 答え・整理表 */
+  /* 4 答えの見本（どこの「コピー」を押すか） */
+  .mock { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: .8rem; margin: 0 0 10px; max-width: 560px; }
+  .mock-bar { display: flex; align-items: center; gap: 8px; background: var(--soft); padding: 4px 10px; color: var(--sub); }
+  .mock-bar .sp { flex: 1; }
+  .mock-copy { border: 2px solid var(--point); border-radius: 6px; padding: 0 8px; color: var(--text); background: var(--card); }
+  .mock-here { color: var(--point); font-weight: bold; }
+  .mock-body { padding: 6px 10px; font-family: ui-monospace, Consolas, monospace; color: var(--sub); white-space: nowrap; overflow: hidden; }
+
+  /* 4・5 答え・整理表 */
   textarea { width: 100%; font: inherit; font-size: .88rem; color: var(--text); background: var(--input);
              border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
   .summary { font-size: 1.05rem; margin: 18px 0 6px; }
@@ -89,6 +100,8 @@
   td.val { white-space: nowrap; font-variant-numeric: tabular-nums; }
   td.miss { color: var(--muted); }
   td small, .quote { display: block; color: var(--sub); font-size: .8rem; }
+  .legend { font-size: .88rem; color: var(--sub); margin: 0 0 8px; }
+  .legend .chk { margin-right: 4px; }
   .chk { white-space: nowrap; font-size: .85rem; }
   .chk.ok { color: var(--ok); }
   .chk.ng { color: var(--ng); font-weight: bold; }
@@ -106,36 +119,49 @@
     <span class="ex-arrow">→</span> 計画高水流量・計画高水位・河床勾配・粗度係数などを、<b>何ページに書いてあるか付き</b>で Excel の表にまとめます。
   </div>
 
-  <div class="layout">
-    <section class="card">
-      <h2><span class="num">1</span>資料を入れる</h2>
-      <p class="hint">河川整備基本方針・河川整備計画・前の業務の報告書など。いくつでも入れられます。</p>
-      <div class="drop" id="drop" tabindex="0" role="button" aria-label="資料を選ぶ">
-        <strong>ここに資料をドラッグ（クリックでも選べます）</strong>
-        <p>PDF・Word・Excel・PowerPoint・テキスト</p>
-      </div>
-      <input type="file" id="file" multiple hidden>
-      <p class="status" id="status" aria-live="polite"></p>
-      <div class="files" id="files" hidden></div>
-      <div id="eye"></div>
-    </section>
+  <section class="card step" data-step="1">
+    <h2><span class="num">1</span>資料を入れる<span class="now-badge">いまここ</span></h2>
+    <p class="hint">河川整備基本方針・河川整備計画・前の業務の報告書など。いくつでも入れられます。</p>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="資料を選ぶ">
+      <strong>ここに資料をドラッグ（クリックでも選べます）</strong>
+      <p>PDF・Word・Excel・PowerPoint・テキスト</p>
+    </div>
+    <input type="file" id="file" multiple hidden>
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="files" id="files" hidden></div>
+    <div id="eye"></div>
+  </section>
 
-    <section class="card">
-      <h2><span class="num">2</span>AI に聞く文をコピーする</h2>
-      <div id="ask"><p class="empty">1 に資料を入れると、ここにできます。</p></div>
-    </section>
-  </div>
+  <section class="card step" data-step="2">
+    <h2><span class="num">2</span>AI に聞く文をコピーする<span class="now-badge">いまここ</span></h2>
+    <div id="ask"><p class="empty">1 に資料を入れると、ここに「コピーする」ボタンが出ます。</p></div>
+  </section>
 
-  <section class="card">
-    <h2><span class="num">3</span>AI の答えを貼り付ける</h2>
-    <p class="hint">AI の答えの表を、そのまま貼り付けます（表の右上の「コピー」ボタンを使うと楽です）。何回かに分けたときは、続けて貼り付けてください。</p>
-    <textarea id="answer" rows="6" placeholder="ここに AI の答えを貼り付け" aria-label="AI の答え"></textarea>
+  <section class="card step" data-step="3">
+    <h2><span class="num">3</span>Copilot に貼り付けて送る<span class="now-badge">いまここ</span></h2>
+    <p class="hint">Copilot を開いて、入力欄に<b>貼り付け</b>（Ctrl＋V）、<b>送信</b>します。答えの表が出るまで少し待ちます。</p>
+    <div class="row-btns"><a class="btn primary" id="openAi" href="https://m365.cloud.microsoft/chat" target="_blank" rel="noopener">Copilot を開く ↗</a></div>
+    <p class="note">ChatGPT など、ほかの AI でも同じように使えます。資料の文の一部が AI に送られるので、会社で使ってよい AI を使ってください。</p>
+  </section>
+
+  <section class="card step" data-step="4">
+    <h2><span class="num">4</span>AI の答えを、ここに貼り付ける<span class="now-badge">いまここ</span></h2>
+    <p class="hint">AI の答えの表の右上にある<b>「コピー」</b>を押して、下の枠に貼り付けます（Ctrl＋V）。答えを全部選んでコピーしても大丈夫です。</p>
+    <div class="mock" aria-hidden="true">
+      <div class="mock-bar"><span>AI の答え（見本）</span><span class="sp"></span><span class="mock-here">ここを押す →</span><span class="mock-copy">⧉ コピー</span></div>
+      <div class="mock-body">| No | 項目 | 値 | 地点・区間 | 資料 | 場所 | 根拠の文 |<br>| 1 | 計画規模（年超過確率） | 1/100 | ○○地点 | ○○.pdf | 5ページ | …</div>
+    </div>
+    <textarea id="answer" rows="5" placeholder="ここに AI の答えを貼り付け（Ctrl＋V）" aria-label="AI の答え"></textarea>
     <div class="row-btns"><button type="button" id="clearAnswer">消す</button></div>
-    <div id="result"></div>
+  </section>
+
+  <section class="card step" data-step="5" id="resultCard">
+    <h2><span class="num">5</span>整理表を確かめて、Excel に保存<span class="now-badge">いまここ</span></h2>
+    <div id="result"><p class="empty">4 に AI の答えを貼り付けると、ここに整理表ができます。</p></div>
   </section>
 
   <footer>
-    v<span id="ver">1.0.0</span> ・ 入れた資料は、このパソコンの中だけで読みます。AI に渡るのは、コピーして貼り付けた文だけです。
+    v<span id="ver">1.1.0</span> ・ 入れた資料は、このパソコンの中だけで読みます。AI に渡るのは、コピーして貼り付けた文だけです。
   </footer>
 </main>
 
@@ -189,6 +215,7 @@
     parts: [],       // AI に聞く文（何回かに分けたもの）
     copied: new Set(),
     rows: [],        // AI の答えを読み取ったもの
+    openedAi: false, // 「Copilot を開く」を押したか
   };
   let nextId = 1;
 
@@ -753,7 +780,7 @@
     if (nums.length && nums.every(n => pool.some(f => [...f.locs.values()].some(L => numRe(n).test(L.num))))) return { st: 'ok' };
     return { st: 'ng' };
   }
-  const checkText = v => v.st === 'ok' ? (v.where ? `資料の ${v.where} にあり` : '資料にあり') : v.st === 'ng' ? '資料に見つからない' : '';
+  const checkText = v => v.st === 'ok' ? (v.where ? `資料と同じ（${v.where}）` : '資料と同じ') : v.st === 'ng' ? '資料にない' : '';
 
   // ---------- 表示 ----------
   function setStatus(s) { $('status').textContent = s; }
@@ -779,31 +806,50 @@
   function renderAsk() {
     const box = $('ask');
     const reading = state.files.some(f => f.st === 'wait' || f.st === 'read');
-    if (!state.files.length) { box.innerHTML = '<p class="empty">1 に資料を入れると、ここにできます。</p>'; return; }
-    if (reading) { box.innerHTML = '<p class="empty">資料を読んでいます…</p>'; return; }
-    if (!state.files.some(f => f.lines.length)) { box.innerHTML = '<p class="empty">資料の中の文字を読めませんでした。</p>'; return; }
     const n = state.parts.length;
-    if (!n) { box.innerHTML = '<p class="empty">流量・水位・勾配などの言葉が、資料の中に見つかりませんでした。</p>'; return; }
-    const btn = (p, i) => {
-      const done = state.copied.has(p);
-      const label = n === 1 ? (done ? '✓ コピーしました' : 'コピーする') : (done ? `✓ その${i + 1} コピーしました` : `その${i + 1} をコピー`);
-      return `<button type="button" class="${done ? 'done' : 'primary'}" data-part="${i}">${label}</button>`;
-    };
-    box.innerHTML = `
-      <p class="ask-lead">AI に聞く文ができました。<b>コピー</b>して、Copilot や ChatGPT に貼り付けて送ってください。</p>
-      ${n > 1 ? `<p class="hint">資料が長いので <b>${n} 回</b>に分けました。1 回ずつ送って、答えを 3 に続けて貼り付けてください。</p>` : ''}
-      <div class="parts">${state.parts.map(btn).join('')}</div>
-      <div class="fallback" id="fallback" hidden></div>
-      <p class="note">資料の文の一部が AI に送られます。会社で使ってよい AI に貼り付けてください。</p>`;
+    if (!state.files.length) box.innerHTML = '<p class="empty">1 に資料を入れると、ここに「コピーする」ボタンが出ます。</p>';
+    else if (reading) box.innerHTML = '<p class="empty">資料を読んでいます…</p>';
+    else if (!state.files.some(f => f.lines.length)) box.innerHTML = '<p class="empty">資料の中の文字を読めませんでした。</p>';
+    else if (!n) box.innerHTML = '<p class="empty">流量・水位・勾配などの言葉が、資料の中に見つかりませんでした。</p>';
+    else {
+      const btn = (p, i) => {
+        const done = state.copied.has(p);
+        const label = n === 1 ? (done ? '✓ コピーしました' : 'コピーする') : (done ? `✓ その${i + 1} コピーしました` : `その${i + 1} をコピー`);
+        return `<button type="button" class="${done ? 'done' : 'primary'}" data-part="${i}">${label}</button>`;
+      };
+      box.innerHTML = `
+        <p class="hint">押すと、AI に聞く文（資料の大事な所の抜き出しと、まとめ方の指示）がコピーされます。</p>
+        ${n > 1 ? `<p class="hint">資料が長いので <b>${n} 回</b>に分けました。その1 で 3・4 まで済ませたら、その2 も同じようにして、答えを 4 に続けて貼り付けます。</p>` : ''}
+        <div class="parts">${state.parts.map(btn).join('')}</div>
+        <div class="fallback" id="fallback" hidden></div>`;
+    }
+    renderSteps();
+  }
+
+  // いまやる所（1〜5）。終わった所は番号を ✓ にする
+  function renderSteps() {
+    const reading = state.files.some(f => f.st === 'wait' || f.st === 'read');
+    const got = state.rows.length > 0;
+    const done = { 1: state.parts.length > 0 && !reading, 2: state.copied.size > 0, 3: state.openedAi || got, 4: got, 5: false };
+    const now = got ? 5 : [1, 2, 3, 4].find(n => !done[n]) || 4;
+    document.querySelectorAll('.step').forEach(el => {
+      const n = +el.dataset.step;
+      el.classList.toggle('now', n === now);
+      el.classList.toggle('past', done[n] && n !== now);
+      el.querySelector('.num').textContent = done[n] && n !== now ? '✓' : n;
+    });
   }
 
   function renderResult() {
     const box = $('result');
     const text = $('answer').value;
-    if (!text.trim()) { box.innerHTML = ''; state.rows = []; return; }
-    state.rows = parseAnswer(text);
+    const had = state.rows.length > 0;
+    state.rows = text.trim() ? parseAnswer(text) : [];
     if (!state.rows.length) {
-      box.innerHTML = '<div class="eye">表が読み取れませんでした。AI の答えの表（「| No | 項目 | 値 |」で始まる所）を、そのまま貼り付けてください。</div>';
+      box.innerHTML = text.trim()
+        ? '<div class="eye">表が読み取れませんでした。AI の答えの表（「| No | 項目 | 値 |」で始まる所）を、そのまま貼り付けてください。</div>'
+        : '<p class="empty">4 に AI の答えを貼り付けると、ここに整理表ができます。</p>';
+      renderSteps();
       return;
     }
     const groups = groupRows(state.rows);
@@ -819,7 +865,7 @@
       body += `<tr class="cat"><td colspan="5">${esc(cat)}</td></tr>`;
       for (const g of gs) {
         if (g.missing) {
-          body += `<tr><td class="item">${esc(g.name)}</td><td class="miss" colspan="4">見つからなかった</td></tr>`;
+          body += `<tr><td class="item">${esc(g.name)}</td><td class="miss" colspan="4">資料に見つからなかった</td></tr>`;
           continue;
         }
         g.rows.forEach((r, i) => {
@@ -828,21 +874,26 @@
             ${i === 0 ? `<td class="item" rowspan="${g.rows.length}">${esc(g.name)}</td>` : ''}
             <td class="val">${esc(r.value)}</td>
             <td>${esc(r.point)}</td>
-            <td>${esc(src)}${r.quote ? `<span class="quote">「${esc(r.quote)}」</span>` : ''}</td>
+            <td>${esc(src)}${r.quote ? `<span class="quote">資料の文：「${esc(r.quote)}」</span>` : ''}</td>
             <td class="chk ${r.v.st}">${r.v.st === 'ok' ? '✓ ' : r.v.st === 'ng' ? '⚠ ' : ''}${esc(checkText(r.v))}</td>
           </tr>`;
         });
       }
     });
+    const left = state.parts.length > 1 ? state.parts.map((p, i) => state.copied.has(p) ? '' : `その${i + 1}`).filter(Boolean).join('・') : '';
     box.innerHTML = `
       <p class="summary">${ITEMS.length} 項目のうち <b>${found}</b> 項目 見つかりました。</p>
-      ${ng ? `<div class="eye">⚠ の <b>${ng} か所</b>は、資料の中に同じ数字が見つかりません。資料で確かめてください。</div>` : ''}
-      ${hasFiles ? '' : '<p class="note">1 に資料を入れると、数字が資料に本当にあるか確かめます。</p>'}
+      ${ng ? `<div class="eye">⚠ の <b>${ng} か所</b>は、資料の中に同じ数字がありませんでした。AI のまちがいかもしれません。資料を見て確かめてください。</div>` : ''}
+      ${left ? `<div class="eye">まだ AI に送っていない文があります（${left}）。2 に戻って、同じようにしてください。</div>` : ''}
+      ${hasFiles ? '' : '<p class="note">1 に資料を入れると、AI の数字が資料と同じかを確かめます。</p>'}
       <div class="actions"><button type="button" class="primary" id="saveXlsx">Excel に保存</button></div>
+      ${hasFiles ? '<p class="legend"><span class="chk ok">✓ 資料と同じ</span>AI の数字が、資料にも書いてありました。　<span class="chk ng">⚠ 資料にない</span>AI のまちがいかもしれません。</p>' : ''}
       <div class="tablewrap"><table>
-        <thead><tr><th>項目</th><th>値</th><th>地点・区間</th><th>資料・場所</th><th>確かめ</th></tr></thead>
+        <thead><tr><th>項目</th><th>値</th><th>地点・区間</th><th>書いてある所</th><th>資料と同じか</th></tr></thead>
         <tbody>${body}</tbody>
       </table></div>`;
+    renderSteps();
+    if (!had) $('resultCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // 資料が変わったら、聞く文と確かめをやり直す
@@ -937,7 +988,7 @@
     const used = state.files.filter(f => f.lines.length).map(f => f.name);
     rows[0] = [{ v: '河川計画条件 整理表', s: 1, wrap: false }]; rows[0].ht = 24;
     rows[1] = [{ v: `作成日：${today(true)}　　資料：${used.join('、') || '—'}`, s: 2, wrap: false }];
-    rows[3] = ['分類', 'No', '項目', '値', '地点・区間', '資料', '場所', '根拠の文（資料の文）', '確かめ'].map(v => ({ v, s: 3 }));
+    rows[3] = ['分類', 'No', '項目', '値', '地点・区間', '資料', '場所', '根拠の文（資料の文）', '資料と同じか'].map(v => ({ v, s: 3 }));
     let r = 4;
     CATS.forEach((cat, ci) => {
       const gs = groups.filter(g => g.cat === ci);
@@ -1045,7 +1096,11 @@
       const b = e.target.closest('button[data-part]');
       if (!b) return;
       const p = state.parts[+b.dataset.part];
-      if (await copyText(p)) { state.copied.add(p); renderAsk(); return; }
+      if (await copyText(p)) {
+        state.copied.add(p); renderAsk();
+        document.querySelector('.step[data-step="3"]').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
       // コピーできないときは、文を出して自分で選んでもらう
       const fb = $('fallback');
       fb.hidden = false;
@@ -1054,6 +1109,8 @@
       ta.value = p; ta.focus(); ta.select();
     });
 
+    $('openAi').addEventListener('click', () => { state.openedAi = true; renderSteps(); });
+    $('answer').addEventListener('focus', () => { if (state.copied.size && !state.openedAi) { state.openedAi = true; renderSteps(); } });
     let timer = 0;
     $('answer').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(renderResult, 200); });
     $('clearAnswer').addEventListener('click', () => { $('answer').value = ''; renderResult(); $('answer').focus(); });
